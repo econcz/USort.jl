@@ -111,7 +111,7 @@ end
 
 _z(x) = x == 0 ? 0.0 : Float64(x)          # -0.0 and 0.0 are equal
 
-function _column(x, fmt, collate)
+function _column(x, fmt, collate; need_text::Bool = true)
     m = length(x)
     miss = [_ismiss(v) for v in x]
     vals = [v for (v, b) in zip(x, miss) if !b]
@@ -119,13 +119,14 @@ function _column(x, fmt, collate)
     if all(v -> v isa Real, vals)
         nums = [b ? NaN : Float64(v) for (v, b) in zip(x, miss)]
         f = Printf.Format(fmt)
-        text = [b ? nothing : Printf.format(f, v) for (v, b) in
-                zip(nums, miss)]
-        k .= [b ? 0.0 : _z(v) for (v, b) in zip(nums, miss)]
+        text = need_text ? Union{Nothing,String}[b ? nothing :
+                Printf.format(f, v) for (v, b) in zip(nums, miss)] : nothing
+        k .= [b ? Inf : _z(v) for (v, b) in zip(nums, miss)]  # . largest
         return k, miss, text, nums, false
     end
     isstr = all(v -> v isa AbstractString || v isa AbstractChar, vals)
-    text = [b ? nothing : string(v) for (v, b) in zip(x, miss)]
+    text = Union{Nothing,String}[b ? nothing : string(v)
+                                 for (v, b) in zip(x, miss)]
     keyf = collate !== nothing ? collate :
            isstr ? _approx_key : identity
     u = unique(isstr ? [string(v) for v in vals] : vals)
@@ -197,21 +198,21 @@ function usortperm(t, keys; by = nothing, subset = nothing,
     n = isempty(columns) ? 0 : length(_getcol(t, columns[1]))
     if subset === nothing
         sel = trues(n)
-    elseif eltype(subset) == Bool
+    elseif nonmissingtype(eltype(subset)) == Bool
         length(subset) == n ||
             throw(UsortError("subset must have one value per row"))
-        sel = collect(Bool, subset)
+        sel = [v === true for v in subset]  # missing: not selected
     else
         sel = falses(n)
         for i in subset
-            1 <= i <= n && (sel[i] = true)
+            i isa Integer && 1 <= i <= n && (sel[i] = true)
         end
     end
     function bykeys(rows)                 # as Stata's sort: "" first,
-        cols = Vector{Vector{Float64}}()  # numeric missing last
-        for b in by
+        cols = Vector{Vector{Float64}}()  # numeric missing last, text in
+        for b in by                       # code-point (byte) order
             k, miss, _, _, isstr = _column(_getcol(t, b)[rows], fmt,
-                                           collate)
+                                           identity; need_text = false)
             c = fill(4.0, length(rows))
             c[miss] .= isstr ? 3.0 : 5.0
             append!(cols, [c, Float64.(k)])
@@ -233,12 +234,14 @@ function usortperm(t, keys; by = nothing, subset = nothing,
     cols = bykeys(rows)                   # primary key first
     for (name, desc) in spec
         k, miss, text, nums, isstr = _column(_getcol(t, name)[rows], fmt,
-                                             collate)
+                                             collate; need_text =
+                                             !(isempty(fw) && isempty(lw)))
         c = fill(4.0, m)
         c[miss] .= mfirst && !ignorem ? 0.0 : ignorem ? (isstr ? 3.0 : 5.0) :
                    8.0
         r = zeros(m)
         if !(isempty(fw) && isempty(lw))
+            ignorem || (text[miss] .= ".")  # as Stata: missing reads "."
             m1 = isempty(fw) ? zeros(Int, m) :
                  _match(text, nums, fw, fm, ignorecase)
             m2 = isempty(lw) ? zeros(Int, m) :
@@ -277,7 +280,8 @@ DataFrame) like Stata's usort and return a sorted copy.
   `", rpos"` or `", regex"` as in Stata; `first_mode`, `last_mode` are
   `"exact"` (default), `"pos"`, `"rpos"` or `"regex"`; `ignorecase`.
 - `mfirst`, `mlast`, `ignorem`: missing values first, last (default) or
-  as ordinary values (strings first, numbers last).
+  as ordinary values (strings first, numbers last); words match a missing
+  value as `"."` unless `ignorem=true`.
 - `fmt`: printf format of numbers matched as text (default `"%.15g"`).
 - `collate`: a function returning sort keys for strings (e.g. from
   ICU.jl), needed for `locale` rules.
