@@ -196,25 +196,49 @@ function usortperm(t, keys; by = nothing, subset = nothing,
     lw, lm = _words(last, last_mode, "last")
     n = isempty(columns) ? 0 : length(_getcol(t, columns[1]))
     if subset === nothing
-        idx = collect(1:n)
+        sel = trues(n)
     elseif eltype(subset) == Bool
         length(subset) == n ||
             throw(UsortError("subset must have one value per row"))
-        idx = findall(subset)
+        sel = collect(Bool, subset)
     else
-        idx = sort(unique(filter(i -> 1 <= i <= n, collect(Int, subset))))
+        sel = falses(n)
+        for i in subset
+            1 <= i <= n && (sel[i] = true)
+        end
     end
-    length(idx) < 2 && return collect(1:n)
+    function bykeys(rows)                 # as Stata's sort: "" first,
+        cols = Vector{Vector{Float64}}()  # numeric missing last
+        for b in by
+            k, miss, _, _, isstr = _column(_getcol(t, b)[rows], fmt,
+                                           collate)
+            c = fill(4.0, length(rows))
+            c[miss] .= isstr ? 3.0 : 5.0
+            append!(cols, [c, Float64.(k)])
+        end
+        return cols
+    end
+    function stable(cols, o)              # least significant key first
+        for key in reverse(cols)
+            o = o[sortperm(key[o]; alg = MergeSort)]
+        end
+        return o
+    end
+    base = collect(1:n)                   # all rows sorted by `by`
+    isempty(by) || n < 2 || (base = base[stable(bykeys(base), base)])
+    idx = findall(sel[base])              # selected, in that order
+    length(idx) < 2 && return base
+    rows = base[idx]
     m = length(idx)
-    cols = Vector{Vector{Float64}}()
-    for (name, desc) in vcat([(b, false) for b in by], spec)
-        k, miss, text, nums, isstr = _column(_getcol(t, name)[idx], fmt,
+    cols = bykeys(rows)                   # primary key first
+    for (name, desc) in spec
+        k, miss, text, nums, isstr = _column(_getcol(t, name)[rows], fmt,
                                              collate)
         c = fill(4.0, m)
         c[miss] .= mfirst && !ignorem ? 0.0 : ignorem ? (isstr ? 3.0 : 5.0) :
                    8.0
         r = zeros(m)
-        if !(name in by) && !(isempty(fw) && isempty(lw))
+        if !(isempty(fw) && isempty(lw))
             m1 = isempty(fw) ? zeros(Int, m) :
                  _match(text, nums, fw, fm, ignorecase)
             m2 = isempty(lw) ? zeros(Int, m) :
@@ -228,12 +252,9 @@ function usortperm(t, keys; by = nothing, subset = nothing,
         desc && (c = _z.(-c); r = _z.(-r); k = _z.(-k))
         append!(cols, [c, r, k])
     end
-    o = collect(1:m)                       # least significant key first
-    for key in reverse(cols)
-        o = o[sortperm(key[o]; alg = MergeSort)]
-    end
-    p = collect(1:n)
-    p[idx] = idx[o]
+    o = stable(cols, collect(1:m))
+    p = copy(base)
+    p[idx] = rows[o]
     return p
 end
 
