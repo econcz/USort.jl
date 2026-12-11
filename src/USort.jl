@@ -148,6 +148,7 @@ function _match(text, nums, words, mode, ic)
     out = zeros(Int, length(text))
     low = [t === nothing ? nothing : ic ? lowercase(t) : t for t in text]
     for (j, w) in enumerate(words)
+        isempty(w) && continue              # an empty word matches nothing
         lw = ic ? lowercase(w) : w
         v = tryparse(Float64, w)
         rx = mode == "regex" ? Regex(w, ic ? "i" : "") : nothing
@@ -166,8 +167,16 @@ end
 """
     usortperm(t, keys; kwargs...) -> Vector{Int}
 
-Row positions `p` such that the table `t` indexed by `p` is sorted; see
-[`usort`](@ref) for the arguments.
+Row positions `p` such that the table `t` indexed by `p` is sorted like
+Stata's usort; the arguments are those of [`usort`](@ref).
+
+# Examples
+```julia
+d = (make = ["VW Golf", "Audi", "AMC", missing, "VW Polo"],
+     mpg = [30, 25, 18, 22, 30])
+usortperm(d, "-mpg make")                 # [1, 5, 2, 4, 3]
+usortperm(d, "make"; mfirst = true)       # [4, 3, 2, 1, 5]
+```
 """
 function usortperm(t, keys; by = nothing, subset = nothing,
                    first = nothing, last = nothing, first_mode = "exact",
@@ -266,25 +275,53 @@ end
           ignorecase, mfirst, mlast, ignorem, locale, fmt, collate)
 
 Sort the table `t` (a NamedTuple of vectors, a Dict of vectors or a
-DataFrame) like Stata's usort and return a sorted copy.
+DataFrame) like Stata's usort 2.0.0 and return a sorted copy of the same
+kind. The sort is stable; numbers are compared as numbers and text by a
+collation (an approximation of the Unicode root collation, or `collate`).
 
+# Arguments
 - `keys`: column names, each with an optional attached `+` (ascending,
   default) or `-` (descending), e.g. `"-mpg price"` or `["-mpg", "price"]`;
   `*` and `?` wildcards are expanded; duplicates and `by` columns are
-  skipped.
-- `by`: group columns, sorted ascending before the keys.
-- `subset`: a Bool vector, a range or row positions; only these rows are
-  sorted, among their own positions.
+  skipped; a detached sign (`"- mpg"`) is an error.
+- `by`: group columns. The groups are put in ascending order first (text
+  by code point, as Stata's `sort`), and the rows are sorted within them.
+- `subset`: a `Bool` vector (one value per row; `missing` counts as
+  `false`), a range or row positions (positions outside `1:n` are
+  ignored); only these rows are sorted, among their own positions. An
+  empty subset sorts nothing.
 - `first`, `last`: words whose rows come first (in the order of the words)
-  or last (the first word very last); a string may end in `", pos"`,
-  `", rpos"` or `", regex"` as in Stata; `first_mode`, `last_mode` are
-  `"exact"` (default), `"pos"`, `"rpos"` or `"regex"`; `ignorecase`.
-- `mfirst`, `mlast`, `ignorem`: missing values first, last (default) or
-  as ordinary values (strings first, numbers last); words match a missing
-  value as `"."` unless `ignorem=true`.
-- `fmt`: printf format of numbers matched as text (default `"%.15g"`).
-- `collate`: a function returning sort keys for strings (e.g. from
-  ICU.jl), needed for `locale` rules.
+  or last (the first word very last). In one string, words are separated
+  by blanks, a word with blanks is put in double quotes, and the string
+  may end in `", pos"`, `", rpos"` or `", regex"` as in Stata; a vector
+  gives one word per element. Numbers are matched as text (see `fmt`) and,
+  with exact words, as numbers. An empty word matches nothing.
+- `first_mode`, `last_mode`: `"exact"` (default), `"pos"` (substring),
+  `"rpos"` (substring searched from the right) or `"regex"`.
+- `ignorecase`: match the words regardless of case.
+- `mfirst`, `mlast`, `ignorem`: missing values (`missing`, `nothing`,
+  `NaN`, `""`) first, last (default) or as ordinary values (`""` before all
+  text, numbers missing last); words match a missing value as `"."` unless
+  `ignorem=true`.
+- `locale`: the name of a locale; it needs `collate`.
+- `fmt`: printf format of numbers matched as text (default `"%.15g"`;
+  Stata: `%21.0g`).
+- `collate`: a function returning a sort key for a string (e.g. from an
+  ICU binding), used instead of the approximation.
+
+Invalid calls throw a [`UsortError`](@ref) before anything is sorted.
+
+# Examples
+```julia
+cars = (make = ["AMC Concord", "Buick Opel", "Linc. Mark V", "VW Diesel"],
+        mpg = [22, 26, 12, 41], rep78 = [3, missing, 3, 5],
+        foreign = ["Domestic", "Domestic", "Domestic", "Foreign"])
+usort(cars, "rep78"; mfirst = true)            # missing values first
+usort(cars, "-mpg")                            # descending
+usort(cars, "make"; by = "foreign", first = "VW, pos")
+usort(cars, "make"; first = "^linc, regex", ignorecase = true)
+usort(cars, "mpg"; subset = cars.foreign .== "Domestic")
+```
 """
 function usort(t, keys; kwargs...)
     p = usortperm(t, keys; kwargs...)

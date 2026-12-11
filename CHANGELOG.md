@@ -11,3 +11,5 @@
 - Text `by` groups are ordered by code point (byte order), as Stata's `sort`.
 - Numbers are formatted as text only when words are given (faster).
 - A subset with `missing` selects only the `true` rows.
+- An empty word (`""`) with `pos`, `rpos` or `regex` matches nothing, as in
+  Stata.
