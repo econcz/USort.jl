@@ -15,6 +15,12 @@ then accents, then case; pass `collate` for locale rules); missing values
 and `last` list words whose rows come first or last; a descending key
 (`-name`) reverses the whole order of that key; `subset` sorts only the
 selected rows among their own positions; `by` sorts within groups.
+
+The same command exists for Stata
+([usort](https://github.com/econcz/stata-usort)), Python
+([pyusort](https://github.com/econcz/pyusort)), R
+([rusort](https://github.com/econcz/rusort)) and MATLAB/GNU Octave
+([musort](https://github.com/econcz/musort)).
 """
 module USort
 
