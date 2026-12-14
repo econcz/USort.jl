@@ -1,0 +1,9 @@
+[deps]
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+USort = "0a5f1e6f-88cb-443d-a7bd-291d209c7660"
+
+[sources]
+USort = {path = ".."}
+
+[compat]
+Documenter = "1"
